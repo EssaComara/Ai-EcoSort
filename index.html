@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EcoSort: Try Model 2</title>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f8f4; --surface: #fff; --text: #1d2a22; --muted: #5c6b61;
+    --accent: #2e7d4f; --accent-soft: #e3f1e8; --border: #d9e2dc; --warn: #8a5a00; --warn-bg: #fff4dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1713; --surface: #18231d; --text: #e6efe9; --muted: #9fb3a6;
+      --accent: #6cc38f; --accent-soft: #1f3327; --border: #2a3b31; --warn: #f1c46a; --warn-bg: #3a2e12; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.6; }
+  header { background: var(--accent); color: #fff; padding: 32px 24px; }
+  header h1 { margin: 0 0 4px; font-size: 1.8rem; }
+  header p { margin: 0; opacity: .95; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .status { border-radius: 8px; padding: 12px 14px; font-size: .95rem; background: var(--accent-soft); }
+  .status.warn { background: var(--warn-bg); color: var(--warn); }
+  #drop { border: 2px dashed var(--border); border-radius: 12px; padding: 32px; text-align: center; cursor: pointer; color: var(--muted); }
+  #drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  #drop input { display: none; }
+  #preview { display: block; max-width: 100%; max-height: 300px; border-radius: 10px; margin: 16px auto 0; }
+  #preview[hidden] { display: none; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 1rem; cursor: pointer; margin-top: 16px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .result-top { font-size: 1.4rem; font-weight: 600; margin: 8px 0 12px; }
+  .bar-row { display: grid; grid-template-columns: 110px 1fr 56px; gap: 10px; align-items: center; margin: 8px 0; font-size: .95rem; }
+  .bar-track { background: var(--accent-soft); border-radius: 6px; height: 16px; overflow: hidden; }
+  .bar-fill { background: var(--accent); height: 100%; border-radius: 6px; }
+  .bar-row .num { text-align: right; color: var(--muted); }
+  code { background: var(--accent-soft); padding: 2px 6px; border-radius: 4px; font-size: .9em; }
+  ol { padding-left: 20px; } li { margin: 6px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>EcoSort: Try Model 2</h1>
+  <p>Upload a photo of one waste item. EfficientNetV2B0 predicts its material category.</p>
+</header>
+
+<main>
+
+  <div class="card">
+    <div id="status" class="status">Loading model...</div>
+  </div>
+
+  <div class="card">
+    <div id="drop">
+      <div>Drop an image here, or click to choose one</div>
+      <input id="file" type="file" accept="image/*">
+    </div>
+    <img id="preview" alt="Selected image" hidden>
+    <div style="text-align:center">
+      <button id="run" disabled>Classify</button>
+    </div>
+  </div>
+
+  <div class="card" id="resultCard" hidden>
+    <div>Prediction</div>
+    <div class="result-top" id="top"></div>
+    <div id="bars"></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Setup</h3>
+    <ol>
+      <li>Put <code>ecosort_effnet.onnx</code> in the same folder as this HTML file.</li>
+      <li>Serve the folder locally, for example <code>python -m http.server 8000</code>, then open <code>http://localhost:8000/ecosort-try-model2.html</code>. Opening the file directly usually blocks model loading.</li>
+    </ol>
+  </div>
+
+</main>
+
+<script>
+const CLASSES = ['cardboard', 'glass', 'metal', 'paper', 'plastic', 'trash']; // alphabetical, same order as training
+const IMG_SIZE = 224;
+const MODEL_PATH = 'ecosort_effnet.onnx';
+
+let session = null;
+let imgEl = null;
+
+const statusEl = document.getElementById('status');
+const runBtn = document.getElementById('run');
+const previewEl = document.getElementById('preview');
+const resultCard = document.getElementById('resultCard');
+
+async function loadModel() {
+  try {
+    session = await ort.InferenceSession.create(MODEL_PATH);
+    statusEl.textContent = 'Model 2 loaded. Choose an image to classify.';
+    runBtn.disabled = !imgEl;
+  } catch (err) {
+    statusEl.className = 'status warn';
+    statusEl.textContent = 'Could not load ' + MODEL_PATH + '. Put it next to this HTML file, and serve the page over http (not file://).';
+    console.error(err);
+  }
+}
+
+function showFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    imgEl = img;
+    previewEl.src = url;
+    previewEl.hidden = false;
+    runBtn.disabled = !session;
+    resultCard.hidden = true;
+  };
+  img.src = url;
+}
+
+async function classify() {
+  if (!session || !imgEl) return;
+  runBtn.disabled = true;
+  runBtn.textContent = 'Classifying...';
+
+  try {
+    // Draw the image at 224x224 and read raw 0-255 RGB values (same as training).
+    const canvas = document.createElement('canvas');
+    canvas.width = IMG_SIZE;
+    canvas.height = IMG_SIZE;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(imgEl, 0, 0, IMG_SIZE, IMG_SIZE);
+    const pixels = ctx.getImageData(0, 0, IMG_SIZE, IMG_SIZE).data;
+
+    const input = new Float32Array(IMG_SIZE * IMG_SIZE * 3);
+    for (let p = 0, q = 0; p < pixels.length; p += 4, q += 3) {
+      input[q] = pixels[p];
+      input[q + 1] = pixels[p + 1];
+      input[q + 2] = pixels[p + 2];
+    }
+
+    const tensor = new ort.Tensor('float32', input, [1, IMG_SIZE, IMG_SIZE, 3]);
+    const results = await session.run({ [session.inputNames[0]]: tensor });
+    const probs = results[session.outputNames[0]].data;
+
+    const order = Array.from(probs.keys()).sort((a, b) => probs[b] - probs[a]);
+    document.getElementById('top').textContent =
+      CLASSES[order[0]].charAt(0).toUpperCase() + CLASSES[order[0]].slice(1) +
+      ' (' + (probs[order[0]] * 100).toFixed(1) + '%)';
+
+    document.getElementById('bars').innerHTML = order.map(i => `
+      <div class="bar-row">
+        <span>${CLASSES[i]}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${(probs[i] * 100).toFixed(1)}%"></div></div>
+        <span class="num">${(probs[i] * 100).toFixed(1)}%</span>
+      </div>`).join('');
+
+    resultCard.hidden = false;
+  } catch (err) {
+    statusEl.className = 'status warn';
+    statusEl.textContent = 'Classification failed. Open the browser console (F12) for details.';
+    console.error(err);
+  } finally {
+    runBtn.textContent = 'Classify';
+    runBtn.disabled = false;
+  }
+}
+
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('file');
+drop.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => showFile(e.target.files[0]));
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  showFile(e.dataTransfer.files[0]);
+});
+runBtn.addEventListener('click', classify);
+
+loadModel();
+</script>
+</body>
+</html>
