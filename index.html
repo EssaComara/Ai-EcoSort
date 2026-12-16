@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EcoSort: Deep-Learning Waste Classification</title>
+<meta name="claude:search" content="EcoSort project website. A deep-learning image classifier that sorts household waste into six categories: cardboard, glass, metal, paper, plastic and trash. Covers the dataset, preprocessing, MobileNetV2 and EfficientNetV2B0 models, and results.">
+<style>
+  :root {
+    --bg: #f6f8f4;
+    --surface: #ffffff;
+    --text: #1d2a22;
+    --muted: #5c6b61;
+    --accent: #2e7d4f;
+    --accent-soft: #e3f1e8;
+    --border: #d9e2dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1713;
+      --surface: #18231d;
+      --text: #e6efe9;
+      --muted: #9fb3a6;
+      --accent: #6cc38f;
+      --accent-soft: #1f3327;
+      --border: #2a3b31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1713;
+    --surface: #18231d;
+    --text: #e6efe9;
+    --muted: #9fb3a6;
+    --accent: #6cc38f;
+    --accent-soft: #1f3327;
+    --border: #2a3b31;
+  }
+  :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  *, *::before, *::after { box-sizing: inherit; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+  }
+  header {
+    background: var(--accent);
+    color: #fff;
+    padding: 56px 24px 48px;
+  }
+  header h1 { margin: 0 0 8px; font-size: clamp(1.8rem, 4vw, 2.6rem); }
+  header p { margin: 0; max-width: 640px; opacity: 0.95; }
+  nav {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 5;
+  }
+  nav ul {
+    list-style: none; margin: 0; padding: 12px 24px;
+    display: flex; flex-wrap: wrap; gap: 16px;
+  }
+  nav a { color: var(--accent); text-decoration: none; font-size: 0.95rem; }
+  nav a:hover { text-decoration: underline; }
+  main { max-width: 900px; margin: 0 auto; padding: 8px 24px 64px; }
+  section { margin-top: 40px; }
+  h2 { font-size: 1.5rem; margin-bottom: 12px; }
+  h3 { font-size: 1.1rem; margin: 24px 0 8px; }
+  p { margin: 0 0 12px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 22px;
+  }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+  .stat { background: var(--accent-soft); border-radius: 10px; padding: 14px; text-align: center; }
+  .stat strong { display: block; font-size: 1.6rem; color: var(--accent); }
+  .stat span { font-size: 0.85rem; color: var(--muted); }
+  .bars { margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: 110px 1fr 48px; align-items: center; gap: 10px; margin: 8px 0; }
+  .bar-track { background: var(--accent-soft); border-radius: 6px; height: 18px; overflow: hidden; }
+  .bar-fill { background: var(--accent); height: 100%; border-radius: 6px; }
+  .bar-row span { font-size: 0.9rem; }
+  .bar-row .num { text-align: right; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.95rem; }
+  .table-wrap { overflow-x: auto; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  .note {
+    border-left: 4px solid var(--accent);
+    background: var(--accent-soft);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-top: 16px;
+    font-size: 0.95rem;
+  }
+  ul.plain { padding-left: 20px; margin: 8px 0; }
+  ul.plain li { margin: 4px 0; }
+  footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 24px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>EcoSort</h1>
+  <p>A deep-learning system that recognizes household waste from a photo and sorts it into one of six categories.</p>
+</header>
+
+<nav>
+  <ul>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#dataset">Dataset</a></li>
+    <li><a href="#preprocessing">Preprocessing</a></li>
+    <li><a href="#models">Models</a></li>
+    <li><a href="#results">Results</a></li>
+    <li><a href="#conclusion">Conclusion</a></li>
+  </ul>
+</nav>
+
+<main>
+
+  <section id="overview">
+    <h2>Overview</h2>
+    <div class="card">
+      <p>Sorting waste correctly is a repetitive task that people often get wrong. EcoSort is an image classifier that takes a photo of a single item and predicts its material category, so it can support automated or assisted recycling.</p>
+      <p>The project was built for the AI3101 course. It follows a full pipeline: data acquisition, exploratory analysis, preprocessing, transfer-learning model development, and evaluation.</p>
+    </div>
+  </section>
+
+  <section id="dataset">
+    <h2>Dataset</h2>
+    <div class="card">
+      <p>The combined dataset contains <strong>3,949 images</strong> across <strong>six classes</strong>. Class sizes are fairly balanced, from 610 to 710 images per class.</p>
+      <div class="stats">
+        <div class="stat"><strong>3,949</strong><span>Total images</span></div>
+        <div class="stat"><strong>6</strong><span>Waste categories</span></div>
+        <div class="stat"><strong>610–710</strong><span>Images per class</span></div>
+      </div>
+      <h3>Images per class</h3>
+      <div class="bars">
+        <div class="bar-row"><span>Trash</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="num">710</span></div>
+        <div class="bar-row"><span>Glass</span><div class="bar-track"><div class="bar-fill" style="width:98.9%"></div></div><span class="num">702</span></div>
+        <div class="bar-row"><span>Plastic</span><div class="bar-track"><div class="bar-fill" style="width:97%"></div></div><span class="num">689</span></div>
+        <div class="bar-row"><span>Cardboard</span><div class="bar-track"><div class="bar-fill" style="width:87.2%"></div></div><span class="num">619</span></div>
+        <div class="bar-row"><span>Paper</span><div class="bar-track"><div class="bar-fill" style="width:87.2%"></div></div><span class="num">619</span></div>
+        <div class="bar-row"><span>Metal</span><div class="bar-track"><div class="bar-fill" style="width:85.9%"></div></div><span class="num">610</span></div>
+      </div>
+      <div class="note">Image quality check: no corrupted files were found. The images come in two sizes, 512×384 and 256×256 pixels.</div>
+    </div>
+  </section>
+
+  <section id="preprocessing">
+    <h2>Preprocessing</h2>
+    <div class="card">
+      <ul class="plain">
+        <li><strong>Resizing:</strong> every image is resized to 224×224 pixels, the input size both models expect.</li>
+        <li><strong>Normalization:</strong> pixel values are scaled from the 0–255 range to 0–1 so training is faster and more stable.</li>
+        <li><strong>Augmentation:</strong> random rotation (up to 20°), zoom (up to 20%) and horizontal flips add variety to the training images.</li>
+        <li><strong>Splitting:</strong> 80% of images are used for training (3,160) and 20% for validation (789), with a fixed random seed for reproducibility.</li>
+        <li><strong>Class weighting:</strong> class weights are computed from the training labels so no category is favored during training.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="models">
+    <h2>Models</h2>
+    <div class="card">
+      <p>Both models use transfer learning. They start from weights pretrained on ImageNet, with a new classification head added on top: global average pooling, batch normalization, a 256-unit dense layer, and a six-way softmax output.</p>
+      <h3>Model 1: MobileNetV2</h3>
+      <p>A lightweight convolutional network, trained with the base frozen for 25 epochs using the Adam optimizer. A later fine-tuning stage unfroze the top layers at a low learning rate.</p>
+      <h3>Model 2: EfficientNetV2B0</h3>
+      <p>A larger-capacity network with a frozen base, trained for 25 epochs. Early stopping and learning-rate reduction were used for both models.</p>
+    </div>
+  </section>
+
+  <section id="results">
+    <h2>Results</h2>
+    <div class="card">
+      <p>All scores below are on the 789-image validation split.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Model</th><th>Setup</th><th>Validation accuracy</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>MobileNetV2</td><td>Frozen base, 25 epochs</td><td>About 71%</td></tr>
+            <tr><td>MobileNetV2</td><td>After fine-tuning</td><td>About 59%</td></tr>
+            <tr><td>EfficientNetV2B0</td><td>Frozen base, 25 epochs</td><td><strong>About 94%</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">The EfficientNetV2B0 model performed best. Fine-tuning MobileNetV2 lowered its validation accuracy, so the fine-tuned version was not selected.</div>
+    </div>
+  </section>
+
+  <section id="conclusion">
+    <h2>Conclusion</h2>
+    <div class="card">
+      <p>EcoSort shows that a pretrained image classifier can separate common waste materials from photos with high accuracy. The EfficientNetV2B0 model reached about 94% validation accuracy across six categories.</p>
+      <p><strong>Limitations:</strong> the evaluation used a validation split rather than a separate, untouched test set, so the reported accuracy may be somewhat optimistic. The dataset also contains only single-item photos taken under fairly controlled conditions.</p>
+      <p><strong>Next steps:</strong> evaluate on a held-out test set, test on new real-world photos, and try the model in a live sorting prototype.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer>EcoSort · AI3101 Project</footer>
+
+</body>
+</html>
